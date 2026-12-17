@@ -8,7 +8,7 @@ final class HandlerTest extends TestCase {
 
 	protected function setUp(): void {
 		@mkdir( SHM_STORAGE_PATH, 0777, true );
-		$this->log = SHM_STORAGE_PATH . '/error.log';
+		$this->log = SHM_ERROR_FILE;
 		@unlink( $this->log );
 	}
 

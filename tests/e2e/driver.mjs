@@ -8,8 +8,8 @@ import { pipeline } from 'node:stream/promises';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-export const PHP = '/Applications/XAMPP/xamppfiles/bin/php';
-export const MYSQL = '/Applications/XAMPP/xamppfiles/bin/mysql';
+export const PHP = process.env.SHM_PHP || '/Applications/XAMPP/xamppfiles/bin/php';
+export const MYSQL = process.env.SHM_MYSQL || '/Applications/XAMPP/xamppfiles/bin/mysql';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (n) => crypto.randomBytes(n).toString('hex').slice(0, n);
@@ -48,7 +48,9 @@ async function postForm(url, params, { retries = 5 } = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
       const body = new URLSearchParams();
-      for (const [k, v] of Object.entries(params)) body.append(k, String(v));
+      // nested values as jQuery sends them: options[no_cache]=1
+      const add = (k, v) => (v !== null && typeof v === 'object' ? Object.entries(v).forEach(([i, x]) => add(`${k}[${i}]`, x)) : body.append(k, v === null ? '' : String(v)));
+      for (const [k, v] of Object.entries(params)) add(k, v);
       const res = await fetch(url, { method: 'POST', body });
       return { status: res.status, text: await res.text() };
     } catch (e) {
@@ -59,10 +61,12 @@ async function postForm(url, params, { retries = 5 } = {}) {
 }
 
 /** POST params, then POST whatever params the server returns, until it answers without any. */
-async function runSteps(site, action, params, log, stopAfter = Infinity) {
+async function runSteps(site, action, params, log, stopAfter = Infinity, replay = false) {
   let p = params;
   for (let step = 0; step < 20000; step++) {
     if (step >= stopAfter) { log.partial = p; return p; }
+    // replay: the answer to an unfinished step gets "lost" (504), so the browser sends the very same request again
+    if (replay && p.completed === false) { await postForm(site.ajax(action), p); log.replays = (log.replays || 0) + 1; }
     const { status, text } = await postForm(site.ajax(action), p);
     const { json, noise } = parseJson(text);
     if (noise) log.noise.push({ step, status, noise: noise.slice(0, 400) });
@@ -88,10 +92,10 @@ async function waitStatus(site, wanted, key, timeoutMs = 120000) {
 }
 
 /** Export the whole site to `outFile`. Returns { file, bytes, steps, noise }. */
-export async function exportSite(site, outFile, extra = {}) {
+export async function exportSite(site, outFile, extra = {}, { replay = false } = {}) {
   const log = { steps: 0, noise: [] };
   const key = site.key;
-  await runSteps(site, 'shm_export', { secret_key: key, shm_manual_export: 1, ...extra }, log);
+  await runSteps(site, 'shm_export', { secret_key: key, shm_manual_export: 1, ...extra }, log, Infinity, replay);
   const st = await waitStatus(site, ['download', 'error'], key);
   if (st.type === 'error') throw new Error(`export failed: ${st.title}: ${st.message}`);
   const href = st.message.match(/href="([^"]+)"/)[1];
@@ -155,12 +159,12 @@ export async function importArchive(site, file, opts = {}) {
   const base = opts.restore
     ? { secret_key: key, storage, archive, shm_manual_restore: 1, priority: 10 }
     : { secret_key: key, storage, archive, shm_manual_import: 1, ...opts.uploaded };
-  const last = await runSteps(site, 'shm_import', base, log);
+  const last = await runSteps(site, 'shm_import', base, log, Infinity, opts.replay);
 
   let st = await waitStatus(site, ['confirm', 'done', 'error'], key);
   if (st.type === 'confirm') {
     // The browser keeps the original secret across database replacement and lost login cookies.
-    await runSteps(site, 'shm_import', { ...last, secret_key: key, priority: 150 }, log, opts.interruptAfterConfirm ?? Infinity);
+    await runSteps(site, 'shm_import', { ...last, secret_key: key, priority: 150 }, log, opts.interruptAfterConfirm ?? Infinity, opts.replay);
     if (log.partial) return { ...log, status: { type: 'interrupted' } };
     st = await waitStatus(site, ['done', 'error'], key, 600000);
   }

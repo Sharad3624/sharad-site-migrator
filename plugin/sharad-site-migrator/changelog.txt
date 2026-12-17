@@ -1,3 +1,29 @@
+= 1.1.0 =
+New
+* Restore point: the current database is saved to Backups before an import overwrites anything.
+* Export options: leave out inactive themes, inactive plugins, the cache folder. Other backup plugins' folders and debug.log are always left out.
+* The destination keeps its "discourage search engines" setting; permalink rules and Elementor CSS are rebuilt after import.
+
+PHP version check
+* Moving to a newer PHP is allowed, with a warning before you confirm (1.0.6 blocked it). An older destination is still refused.
+* The check runs on the first uploaded chunk, and before a restore unpacks anything, instead of after the whole upload.
+
+Data that was lost or damaged
+* Rows that merely quoted a transient name were skipped; rows over max_allowed_packet were skipped while reporting success.
+* A request repeated after a failed step skipped the database and reported success.
+* A repeated or timed-out request duplicated rows in the dump, appended to extracted files, or aborted on duplicate keys.
+* Rows could be skipped when others were deleted during an export; a row with id 0 was renumbered.
+* Settings named like the table prefix (wp_mail_smtp, wp_page_for_privacy_policy) were renamed when prefixes differed.
+* example.com also rewrote example.com.au; http://site/wp also rewrote http://site/wp-old.
+* A file named "0" stopped the file export; unreadable files and failed renames were silent; spaces were trimmed from file names.
+* "No inactive plugins" dropped an active plugin sharing a folder with an inactive one. Slow mu-plugins were cut off.
+* A database view made the export crash. Latin1 sites were imported as UTF-8.
+
+Safety
+* A crafted storage name ("..") could delete folders in wp-content; deleting followed symlinks; symlink loops hung the export.
+* The daily cleanup removed the .htaccess protecting working files; the error log had a guessable name.
+* Failed restore steps retried for ever; failed delete/label actions were silent. Uninstall removes its working files.
+
 = 1.0.6 =
 * Import: replace the PHP 5-to-7 warning with a blocking major/minor version check in both directions, before confirmation and destination changes. Reject missing or malformed PHP version metadata; allow patch-version differences.
 * Completion: register the logged-out status route so the original import tab can show success after restored users invalidate its login. The existing secret-key authentication remains required.

@@ -62,7 +62,28 @@ class Shm_Recursive_Directory_Iterator extends RecursiveDirectoryIterator {
 	 */
 	#[\ReturnTypeWillChange]
 	public function hasChildren( $allow_links = true ) {
-		return parent::hasChildren( $allow_links );
+		if ( ! parent::hasChildren( $allow_links ) ) {
+			return false;
+		}
+
+		return ! ( $this->isLink() && $this->is_loop() );
+	}
+
+	/**
+	 * Whether the current link leads back to a folder we are inside of
+	 *
+	 * @return bool
+	 */
+	protected function is_loop() {
+		$target = realpath( $this->getPathname() ) . DIRECTORY_SEPARATOR;
+
+		for ( $folder = $this->getPath(); $folder !== dirname( $folder ); $folder = dirname( $folder ) ) {
+			if ( strpos( realpath( $folder ) . DIRECTORY_SEPARATOR, $target ) === 0 ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	protected function skipdots() {

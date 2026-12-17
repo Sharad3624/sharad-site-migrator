@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { up } from './env.mjs';
-import { wpctl, exportSite, importArchive, diffFingerprints, readWpress } from './driver.mjs';
+import { wpctl, exportSite, importArchive, diffFingerprints, readWpress, MYSQL } from './driver.mjs';
 import { wpress, TMP, MB, logMark, pluginIssuesSince } from './helpers.mjs';
 
 const { live, demo } = await up({ fresh: true });
@@ -87,29 +87,31 @@ test('chunk protocol: gap -> 409, replay is harmless, negative/oversized chunks 
 
 // ---------------------------------------------------------------- 3. hostile / broken archives: loud failure, target untouched
 const goodEntries = () => readWpress(baseArchive);
-async function mustReject(name, archiveBytes, why) {
+async function mustReject(name, archiveBytes, why, message = /import failed|HTTP|step/i) {
   const f = path.join(TMP, `bad-${name}.wpress`);
   fs.writeFileSync(f, archiveBytes);
   const before = demo.fingerprint();
   const mark = logMark(demo);
-  await assert.rejects(importArchive(demo, f, { chunk: 2 * MB }), (e) => { assert.match(e.message, /import failed|HTTP|step/i); return true; }, `${name}: ${why} must be rejected`);
+  await assert.rejects(importArchive(demo, f, { chunk: 2 * MB }), (e) => { assert.match(e.message, message); return true; }, `${name}: ${why} must be rejected`);
   assert.deepEqual(diffFingerprints(before, demo.fingerprint()), [], `${name}: the target site must be untouched by a rejected archive`);
   assert.deepEqual(pluginIssuesSince(demo, mark), [], `${name}: no PHP warnings`);
 }
 
-test('different PHP versions and missing metadata stop before overwriting the destination', async () => {
+test('an older destination PHP and missing metadata stop at the first chunk, a newer one is allowed', async () => {
   const original = JSON.parse(goodEntries().find((e) => e.path === 'package.json').data);
   const major = Number(original.PHP.Version.split('.')[0]);
-  for (const version of [`${major - 1}.4.33`, `${major + 1}.0.0`, null, ['8.2'], 'invalid']) {
-    const entries = goodEntries().map((e) => {
-      if (e.path !== 'package.json') return e;
-      const pkg = { ...original, PHP: { Version: version } };
-      if (version === null) delete pkg.PHP;
-      return { ...e, data: Buffer.from(JSON.stringify(pkg)) };
-    });
-    await mustReject(`php-${String(version)}`, wpress(entries), 'PHP compatibility');
-    assert.match(demo.status().message, /PHP/);
+  const withPhp = (version) => wpress(goodEntries().map((e) => {
+    if (e.path !== 'package.json') return e;
+    const pkg = { ...original, PHP: { Version: version } };
+    if (version === null) delete pkg.PHP;
+    return { ...e, data: Buffer.from(JSON.stringify(pkg)) };
+  }));
+  for (const version of [`${major + 1}.0.0`, null, ['8.2'], 'invalid']) {
+    await mustReject(`php-${String(version)}`, withPhp(version), 'PHP compatibility', /chunk @0 -> HTTP 400.*PHP/);
   }
+  const f = path.join(TMP, 'older-source.wpress');
+  fs.writeFileSync(f, withPhp(`${major - 1}.4.33`));
+  await importArchive(demo, f, { chunk: 2 * MB });
 });
 
 test('archive with a path-traversal entry is rejected before anything is written', async () => {
@@ -157,7 +159,7 @@ test('a dump from MySQL 8 (utf8mb4_0900_ai_ci collation) imports into MariaDB', 
   await importArchive(demo, f, { chunk: 4 * MB });
   assert.deepEqual(diffFingerprints(live.fingerprint(), demo.fingerprint(), { allowExtraFilesInTarget: true }), []);
   const { execFileSync } = await import('node:child_process');
-  const n = execFileSync('/Applications/XAMPP/xamppfiles/bin/mysql', ['-uroot', '-N', '-e', "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='sharad_sim_demo' AND table_collation LIKE '%0900%'"], { encoding: 'utf8' }).trim();
+  const n = execFileSync(MYSQL, ['-uroot', '-N', '-e', "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='sharad_sim_demo' AND table_collation LIKE '%0900%'"], { encoding: 'utf8' }).trim();
   assert.equal(n, '0', 'no MySQL-8-only collation may be left on a MariaDB target');
 });
 

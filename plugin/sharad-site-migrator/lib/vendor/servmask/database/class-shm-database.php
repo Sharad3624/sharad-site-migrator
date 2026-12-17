@@ -391,9 +391,9 @@ abstract class Shm_Database {
 	 * @param  array  $prefix_columns Table columns
 	 * @return object
 	 */
-	public function set_table_prefix_columns( $table_name, $prefix_columns ) {
+	public function set_table_prefix_columns( $table_name, $prefix_columns, $only_values = array() ) {
 		foreach ( $prefix_columns as $column_name ) {
-			$this->table_prefix_columns[ strtolower( $table_name ) ][ strtolower( $column_name ) ] = true;
+			$this->table_prefix_columns[ strtolower( $table_name ) ][ strtolower( $column_name ) ] = $only_values ? array_flip( $only_values ) : true;
 		}
 
 		return $this;
@@ -547,8 +547,15 @@ abstract class Shm_Database {
 	public function get_tables() {
 		$tables = array();
 
-		$result = $this->query( "SHOW TABLES FROM `{$this->wpdb->dbname}`" );
+		$result = $this->query( "SHOW FULL TABLES FROM `{$this->wpdb->dbname}`" );
+		$this->assert_query( 'listing the database tables' );
+
 		while ( $row = $this->fetch_row( $result ) ) {
+			// Views are not migrated: they have no rows of their own and their definition names a database user
+			if ( isset( $row[1] ) && $row[1] === 'VIEW' ) {
+				continue;
+			}
+
 			if ( isset( $row[0] ) && ( $table_name = $row[0] ) ) {
 
 				// Include table prefixes
@@ -605,14 +612,27 @@ abstract class Shm_Database {
 	 * @param  integer $table_index  Table index
 	 * @param  integer $table_offset Table offset
 	 * @param  integer $table_rows   Table rows
+	 * @param  array   $state        Resume point: bytes written, table list, last primary key
 	 * @return boolean
 	 */
-	public function export( $file_name, &$table_index = 0, &$table_offset = 0, &$table_rows = 0 ) {
+	public function export( $file_name, &$table_index = 0, &$table_offset = 0, &$table_rows = 0, &$state = array() ) {
 		// Set file handler
-		$file_handler = shm_open( $file_name, 'ab' );
+		$file_handler = shm_open( $file_name, 'cb' );
+
+		// A repeated request (504, timeout, double submit) has to overwrite what the lost one wrote, never append after it
+		@flock( $file_handler, LOCK_EX );
+
+		$resume = isset( $state['bytes'] ) ? (int) $state['bytes'] : 0;
+		clearstatcache( true, $file_name );
+		if ( filesize( $file_name ) < $resume ) {
+			throw new Shm_Database_Exception( 'The partly written database dump has been lost. Please run the export again.' );
+		}
+
+		ftruncate( $file_handler, $resume );
+		fseek( $file_handler, $resume );
 
 		// Write headers
-		if ( $table_index === 0 ) {
+		if ( $resume === 0 ) {
 			shm_write( $file_handler, $this->get_header() );
 		}
 
@@ -625,8 +645,12 @@ abstract class Shm_Database {
 		// Set SQL Mode
 		$this->query( "SET SESSION sql_mode = ''" );
 
-		// Get tables
-		$tables = $this->get_tables();
+		// Get tables (the list is fixed by the first request: a table created meanwhile must not shift the index)
+		if ( ! isset( $state['tables'] ) ) {
+			$state['tables'] = $this->get_tables();
+		}
+
+		$tables = $state['tables'];
 
 		// Export tables
 		for ( ; $table_index < count( $tables ); ) {
@@ -640,14 +664,22 @@ abstract class Shm_Database {
 			// Get create table statement
 			if ( $table_offset === 0 ) {
 
+				// Get create table statement
+				$create_table = $this->get_create_table( $table_name );
+
+				// Dropped since the export started: nothing to back up
+				if ( $this->errno() === 1146 ) {
+					$table_index++;
+					continue;
+				}
+
+				$this->assert_query( 'reading the definition of ' . $table_name );
+
 				// Write table drop statement
 				$drop_table = "\nDROP TABLE IF EXISTS `{$new_table_name}`;\n";
 
 				// Write table statement
 				shm_write( $file_handler, $drop_table );
-
-				// Get create table statement
-				$create_table = $this->get_create_table( $table_name );
 
 				// Replace create table prefixes
 				$create_table = $this->replace_table_prefixes( $create_table, 14 );
@@ -674,7 +706,22 @@ abstract class Shm_Database {
 			// Get prefix columns
 			$prefix_columns = $this->get_table_prefix_columns( $table_name );
 
+			// Page by "rows after the last primary key": OFFSET skips rows when earlier ones are deleted between requests
+			$can_seek = $this->can_seek( $primary_keys, $table_columns );
+
 			do {
+
+				// Set table where clauses
+				$table_where = array( 1 );
+				foreach ( $this->get_table_where_clauses( $table_name ) as $clause ) {
+					$table_where[] = $clause;
+				}
+
+				if ( $can_seek && isset( $state['after'] ) ) {
+					$table_where[] = $this->after_key_clause( $primary_keys, $table_columns, array_map( 'base64_decode', $state['after'] ) );
+				}
+
+				$table_where = implode( ' AND ', $table_where );
 
 				// Set query
 				if ( $primary_keys ) {
@@ -687,29 +734,16 @@ abstract class Shm_Database {
 
 					$table_keys = implode( ', ', $table_keys );
 
-					// Set table where clauses
-					$table_where = array( 1 );
-					foreach ( $this->get_table_where_clauses( $table_name ) as $clause ) {
-						$table_where[] = $clause;
+					if ( $can_seek ) {
+						$query = sprintf( 'SELECT * FROM `%s` WHERE %s ORDER BY %s LIMIT %d', $table_name, $table_where, $table_keys, SHM_MAX_SELECT_RECORDS );
+					} else {
+						// Set query with offset and rows count
+						$query = sprintf( 'SELECT t1.* FROM `%s` AS t1 JOIN (SELECT %s FROM `%s` WHERE %s ORDER BY %s LIMIT %d, %d) AS t2 USING (%s)', $table_name, $table_keys, $table_name, $table_where, $table_keys, $table_offset, SHM_MAX_SELECT_RECORDS, $table_keys );
 					}
-
-					$table_where = implode( ' AND ', $table_where );
-
-					// Set query with offset and rows count
-					$query = sprintf( 'SELECT t1.* FROM `%s` AS t1 JOIN (SELECT %s FROM `%s` WHERE %s ORDER BY %s LIMIT %d, %d) AS t2 USING (%s)', $table_name, $table_keys, $table_name, $table_where, $table_keys, $table_offset, SHM_MAX_SELECT_RECORDS, $table_keys );
-
 				} else {
 
-					// Set table keys
-					$table_keys = 1;
-
-					// Set table where clauses
-					$table_where = array( 1 );
-					foreach ( $this->get_table_where_clauses( $table_name ) as $clause ) {
-						$table_where[] = $clause;
-					}
-
-					$table_where = implode( ' AND ', $table_where );
+					// Without a primary key only an order over every column is repeatable between pages
+					$table_keys = implode( ', ', range( 1, max( 1, count( $table_columns ) ) ) );
 
 					// Set query with offset and rows count
 					$query = sprintf( 'SELECT * FROM `%s` WHERE %s ORDER BY %s LIMIT %d, %d', $table_name, $table_where, $table_keys, $table_offset, SHM_MAX_SELECT_RECORDS );
@@ -728,11 +762,25 @@ abstract class Shm_Database {
 					$result = $this->query( $query );
 				}
 
+				// A failed query must never look like the end of the table (1146: dropped meanwhile, which is the end)
+				$dropped = $this->errno() === 1146;
+				if ( ! $dropped ) {
+					$this->assert_query( 'reading ' . $table_name );
+				}
+
 				// Generate insert statements
-				if ( $num_rows = $this->num_rows( $result ) ) {
+				if ( $num_rows = ( $dropped ? 0 : $this->num_rows( $result ) ) ) {
 
 					// Loop over table rows
 					while ( $row = $this->fetch_assoc( $result ) ) {
+
+						// Remember where this page ends (before any prefix is rewritten below)
+						if ( $can_seek ) {
+							$state['after'] = array();
+							foreach ( $primary_keys as $key ) {
+								$state['after'][] = base64_encode( $row[ $key ] );
+							}
+						}
 
 						// Write start transaction
 						if ( $table_offset % SHM_MAX_TRANSACTION_QUERIES === 0 ) {
@@ -743,7 +791,10 @@ abstract class Shm_Database {
 						foreach ( $row as $key => $value ) {
 							// Replace table prefix columns
 							if ( isset( $prefix_columns[ strtolower( $key ) ] ) ) {
-								$value = $this->replace_column_prefixes( $value, 0 );
+								$only = $prefix_columns[ strtolower( $key ) ];
+								if ( $only === true || isset( $only[ $value ] ) ) {
+									$value = $this->replace_column_prefixes( $value, 0 );
+								}
 							}
 
 							$items[] = $this->prepare_table_values( $value, $table_columns[ strtolower( $key ) ] );
@@ -781,10 +832,14 @@ abstract class Shm_Database {
 
 					// Set current table offset
 					$table_offset = 0;
+
+					unset( $state['after'] );
 				}
 
 				// Close result cursor
-				$this->free_result( $result );
+				if ( ! $dropped ) {
+					$this->free_result( $result );
+				}
 
 				// Time elapsed
 				if ( ( $timeout = apply_filters( 'shm_completed_timeout', 10 ) ) ) {
@@ -795,6 +850,10 @@ abstract class Shm_Database {
 				}
 			} while ( $num_rows > 0 );
 		}
+
+		// Where the next request continues writing
+		fflush( $file_handler );
+		$state['bytes'] = ftell( $file_handler );
 
 		// Close file handler
 		shm_close( $file_handler );
@@ -807,9 +866,10 @@ abstract class Shm_Database {
 	 *
 	 * @param  string  $file_name    File name
 	 * @param  integer $query_offset Query offset
+	 * @param  boolean $replay       This offset was already attempted by a request that never answered
 	 * @return boolean
 	 */
-	public function import( $file_name, &$query_offset = 0 ) {
+	public function import( $file_name, &$query_offset = 0, $replay = false ) {
 		// Set max allowed packet
 		$max_allowed_packet = $this->get_max_allowed_packet();
 
@@ -822,8 +882,11 @@ abstract class Shm_Database {
 		// Flag to hold if all tables have been processed
 		$completed = true;
 
-		// Set SQL Mode
-		$this->query( "SET SESSION sql_mode = ''" );
+		// Set SQL Mode (without NO_AUTO_VALUE_ON_ZERO a row whose id is 0 gets a new id)
+		$this->query( "SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'" );
+
+		// Tables are replaced one by one: a constraint left on the destination must not stop that halfway
+		$this->query( 'SET SESSION foreign_key_checks = 0' );
 
 		// Set file pointer at the query offset
 		if ( fseek( $file_handler, $query_offset ) !== -1 ) {
@@ -840,14 +903,23 @@ abstract class Shm_Database {
 				if ( preg_match( '/;\s*$/S', $query ) ) {
 					$query = trim( $query );
 
-					// Check max allowed packet
-					if ( strlen( $query ) <= $max_allowed_packet ) {
+					// Check max allowed packet: skipping the statement would lose the row and still report success
+					if ( strlen( $query ) > $max_allowed_packet && ! $this->is_cache_query( $query ) ) {
+						$this->query( 'COMMIT' );
+						throw new Shm_Database_Exception(
+							sprintf(
+								'A statement is bigger than this server accepts (max_allowed_packet = %1$d bytes): %2$s. Raise max_allowed_packet and import again.',
+								$max_allowed_packet,
+								esc_html( $this->describe_query( $query ) )
+							)
+						);
+					} else {
+
+						// Replace table prefixes
+						$query = $this->replace_table_prefixes( $query );
 
 						// Skip cache query
 						if ( ! $this->is_cache_query( $query ) ) {
-
-							// Replace table prefixes
-							$query = $this->replace_table_prefixes( $query );
 
 							// Replace table collations
 							$query = $this->replace_table_collations( $query );
@@ -858,8 +930,8 @@ abstract class Shm_Database {
 							// Replace raw values
 							$query = $this->replace_raw_values( $query );
 
-							// Run SQL query
-							$this->query( $query );
+							// Run SQL query (rows the lost request already stored are overwritten, not duplicated)
+							$this->query( $replay && strncmp( $query, 'INSERT INTO ', 12 ) === 0 ? 'REPLACE' . substr( $query, 6 ) : $query );
 
 							// Replace table engines (Azure)
 							if ( $this->errno() === 1030 ) {
@@ -883,14 +955,17 @@ abstract class Shm_Database {
 
 							// A statement that still fails would silently drop data: stop and say which one
 							if ( $this->errno() ) {
-								throw new Shm_Database_Exception(
-									sprintf(
-										'MySQL error %1$d: %2$s (while running: %3$s)',
-										$this->errno(),
-										esc_html( $this->error() ),
-										esc_html( $this->describe_query( $query ) )
-									)
+								$message = sprintf(
+									'MySQL error %1$d: %2$s (while running: %3$s)',
+									$this->errno(),
+									esc_html( $this->error() ),
+									esc_html( $this->describe_query( $query ) )
 								);
+
+								// Close the transaction, or the caller's recovery writes are rolled back with it
+								$this->query( 'COMMIT' );
+
+								throw new Shm_Database_Exception( $message );
 							}
 						}
 
@@ -1055,6 +1130,67 @@ abstract class Shm_Database {
 	}
 
 	/**
+	 * Throw when the last query failed
+	 *
+	 * @param  string $doing What was being done
+	 * @return void
+	 * @throws Shm_Database_Exception
+	 */
+	protected function assert_query( $doing ) {
+		if ( $this->errno() ) {
+			throw new Shm_Database_Exception( sprintf( 'MySQL error %1$d while %2$s: %3$s', $this->errno(), esc_html( $doing ), esc_html( $this->error() ) ) );
+		}
+	}
+
+	/**
+	 * Whether rows can be paged by "greater than the last primary key"
+	 *
+	 * @param  array   $primary_keys Primary key columns
+	 * @param  array   $column_types Column types by lower-case name
+	 * @return boolean
+	 */
+	protected function can_seek( $primary_keys, $column_types ) {
+		foreach ( $primary_keys as $key ) {
+			// float, decimal, enum, set, bit and friends do not compare the way they sort
+			// (and an invisible key column is not in the rows we read it from)
+			if ( ! isset( $column_types[ strtolower( $key ) ] ) || ! preg_match( '/^(tinyint|smallint|mediumint|int|bigint|char|varchar|tinytext|text|mediumtext|longtext|binary|varbinary|tinyblob|blob|mediumblob|longblob|date|datetime|timestamp|time|year)\b/i', $column_types[ strtolower( $key ) ] ) ) {
+				return false;
+			}
+		}
+
+		return (bool) $primary_keys;
+	}
+
+	/**
+	 * WHERE clause selecting the rows after the given primary key (spelled out so the index is used)
+	 *
+	 * @param  array  $primary_keys Primary key columns
+	 * @param  array  $column_types Column types by lower-case name
+	 * @param  array  $values       Last exported key
+	 * @return string
+	 */
+	protected function after_key_clause( $primary_keys, $column_types, $values ) {
+		$any   = array();
+		$equal = array();
+
+		foreach ( $primary_keys as $i => $key ) {
+			$type = $column_types[ strtolower( $key ) ];
+			if ( preg_match( '/^(tinyint|smallint|mediumint|int|bigint)\b/i', $type ) && preg_match( '/^-?\d+$/', $values[ $i ] ) ) {
+				$literal = $values[ $i ];
+			} elseif ( preg_match( '/binary|blob/i', $type ) ) {
+				$literal = "X'" . bin2hex( $values[ $i ] ) . "'";
+			} else {
+				$literal = "'" . $this->escape( $values[ $i ] ) . "'";
+			}
+
+			$any[]   = '(' . implode( ' AND ', array_merge( $equal, array( "`{$key}` > {$literal}" ) ) ) . ')';
+			$equal[] = "`{$key}` = {$literal}";
+		}
+
+		return '(' . implode( ' OR ', $any ) . ')';
+	}
+
+	/**
 	 * Get MySQL unique keys
 	 *
 	 * @param  string $table_name Table name
@@ -1089,8 +1225,12 @@ abstract class Shm_Database {
 		// Get column types
 		$result = $this->query( "SHOW COLUMNS FROM `{$table_name}`" );
 		while ( $row = $this->fetch_assoc( $result ) ) {
-			if ( isset( $row['Field'] ) ) {
-				$column_types[ strtolower( $row['Field'] ) ] = $row['Type'];
+			// An INVISIBLE column is not part of SELECT *
+			if ( isset( $row['Field'] ) && ! ( isset( $row['Extra'] ) && stripos( $row['Extra'], 'INVISIBLE' ) !== false ) ) {
+				// A generated column cannot be written to, so the dump says DEFAULT for it
+				$generated = isset( $row['Extra'] ) && preg_match( '/VIRTUAL|STORED|PERSISTENT/i', $row['Extra'] );
+
+				$column_types[ strtolower( $row['Field'] ) ] = $generated ? 'generated' : $row['Type'];
 			}
 		}
 
@@ -1347,6 +1487,7 @@ abstract class Shm_Database {
 		$max     = (int) $this->get_max_allowed_packet();
 		$handle  = shm_open( $file_name, 'r' );
 		$ddl     = null;
+		$problem = null;
 
 		try {
 			// Read in small fixed buffers: fgets( $h, $big ) allocates $big bytes on EVERY call
@@ -1358,7 +1499,7 @@ abstract class Shm_Database {
 					$head = $chunk;
 				}
 
-				if ( $max > 0 && $length > $max ) {
+				if ( $max > 0 && $length > $max && ! $this->is_cache_query( $head ) ) {
 					$table = preg_match( '/^(?:INSERT INTO|REPLACE INTO) `([^`]+)`/', $head, $m ) ? $this->strip_prefix( $m[1] ) : 'unknown';
 					throw new Shm_Database_Exception(
 						sprintf(
@@ -1366,7 +1507,8 @@ abstract class Shm_Database {
 							'Raise max_allowed_packet in the MySQL configuration (my.cnf / my.ini) and try again. Nothing has been changed on your site.',
 							esc_html( $table ),
 							$max
-						)
+						),
+						1153
 					);
 				}
 
@@ -1383,7 +1525,12 @@ abstract class Shm_Database {
 				if ( $ddl !== null ) {
 					$ddl .= $head;
 					if ( preg_match( '/;\s*$/', $head ) ) {
-						$this->probe_table( trim( $ddl ) );
+						// Keep reading: a later oversized row matters more than this
+						try {
+							$this->probe_table( trim( $ddl ) );
+						} catch ( Shm_Database_Exception $e ) {
+							$problem = $problem ? $problem : $e;
+						}
 						$ddl = null;
 					}
 				}
@@ -1393,6 +1540,10 @@ abstract class Shm_Database {
 			}
 		} finally {
 			shm_close( $handle );
+		}
+
+		if ( $problem ) {
+			throw $problem;
 		}
 	}
 
@@ -1488,7 +1639,7 @@ abstract class Shm_Database {
 	 * @return boolean
 	 */
 	protected function is_transient_query( $input ) {
-		return strpos( $input, "'_transient_" ) !== false;
+		return (bool) preg_match( "/^INSERT INTO `[^`]*options` VALUES \(\d+,'_transient_/", $input );
 	}
 
 	/**
@@ -1498,7 +1649,7 @@ abstract class Shm_Database {
 	 * @return boolean
 	 */
 	protected function is_site_transient_query( $input ) {
-		return strpos( $input, "'_site_transient_" ) !== false;
+		return (bool) preg_match( "/^INSERT INTO `[^`]*(?:options|sitemeta)` VALUES \(\d+,(?:\d+,)?'_site_transient_/", $input );
 	}
 
 	/**
@@ -1508,7 +1659,7 @@ abstract class Shm_Database {
 	 * @return boolean
 	 */
 	protected function is_wc_session_query( $input ) {
-		return strpos( $input, "'_wc_session_" ) !== false;
+		return (bool) preg_match( "/^INSERT INTO `[^`]*options` VALUES \(\d+,'_wc_session_/", $input );
 	}
 
 	/**
@@ -1725,7 +1876,9 @@ abstract class Shm_Database {
 	 * @return string
 	 */
 	protected function prepare_table_values( $input, $column_type ) {
-		if ( is_null( $input ) ) {
+		if ( $column_type === 'generated' ) {
+			return 'DEFAULT';
+		} elseif ( is_null( $input ) ) {
 			return 'NULL';
 		} elseif ( stripos( $column_type, 'tinyint' ) === 0 ) {
 			return $input;

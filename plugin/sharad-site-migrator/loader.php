@@ -273,6 +273,10 @@ require_once SHM_IMPORT_PATH .
 
 require_once SHM_IMPORT_PATH .
 			DIRECTORY_SEPARATOR .
+			'class-shm-import-snapshot.php';
+
+require_once SHM_IMPORT_PATH .
+			DIRECTORY_SEPARATOR .
 			'class-shm-import-database.php';
 
 require_once SHM_IMPORT_PATH .

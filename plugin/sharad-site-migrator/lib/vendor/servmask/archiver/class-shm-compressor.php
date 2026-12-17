@@ -69,8 +69,13 @@ class Shm_Compressor extends Shm_Archiver {
 		$start = microtime( true );
 
 		// Open the file for reading in binary mode
-		if ( ( $file_handle = @fopen( $file_name, 'rb' ) ) !== false ) {
+		if ( ( $file_handle = @fopen( $file_name, 'rb' ) ) === false ) {
+			throw new Shm_Not_Readable_Exception( sprintf( 'Unable to read %s (deleted or no permission).', $file_name ) );
+		} else {
 			$file_bytes = 0;
+
+			// Where this entry begins, in case it has to be taken back
+			$entry_offset = $file_offset === 0 ? $this->get_file_pointer() : null;
 
 			// Get header block
 			if ( ( $block = $this->get_file_block( $file_name, $new_file_name ) ) ) {
@@ -104,6 +109,14 @@ class Shm_Compressor extends Shm_Archiver {
 
 							// Set file written
 							$file_written += $file_bytes;
+						} else {
+							// Leave no half entry behind: the caller may skip this file and carry on
+							if ( $entry_offset !== null ) {
+								ftruncate( $this->file_handle, $entry_offset );
+								$this->set_file_pointer( $entry_offset );
+								$file_written = 0;
+							}
+							throw new Shm_Not_Readable_Exception( sprintf( 'Read error in file: %s', $file_name ) );
 						}
 
 						// Time elapsed

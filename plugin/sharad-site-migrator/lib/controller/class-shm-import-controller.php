@@ -59,6 +59,19 @@ class Shm_Import_Controller {
 			exit;
 		}
 
+		// A failed step deletes the working folder. The browser then repeats that request, and without this it would
+		// carry on with nothing to restore and report success. The status keeps the real error.
+		$priority = (int) $params['priority'];
+		if ( $priority > 100 && $priority <= 350 ) {
+			try {
+				if ( ! is_file( shm_package_path( $params ) ) ) {
+					exit;
+				}
+			} catch ( Shm_Storage_Exception $e ) {
+				exit;
+			}
+		}
+
 		// Loop over filters
 		if ( ( $filters = shm_get_filters( 'shm_import' ) ) ) {
 			while ( $hooks = current( $filters ) ) {
@@ -87,7 +100,11 @@ class Shm_Import_Controller {
 								Shm_Status::error( __( 'Unable to import', SHM_PLUGIN_NAME ), $e->getMessage() );
 								Shm_Notification::error( __( 'Unable to import', SHM_PLUGIN_NAME ), $e->getMessage() );
 							}
-							Shm_Directory::delete( shm_storage_path( $params ) );
+							// (an invalid storage name is one of the errors that lands here)
+							try {
+								Shm_Directory::delete( shm_storage_path( $params ) );
+							} catch ( Shm_Storage_Exception $invalid ) {
+							}
 							exit;
 						}
 					}

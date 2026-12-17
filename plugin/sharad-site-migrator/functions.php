@@ -38,8 +38,13 @@ function shm_storage_path( $params ) {
 		throw new Shm_Storage_Exception( __( 'Unable to locate storage path.', SHM_PLUGIN_NAME ) );
 	}
 
+	// A plain token only: basename( '..' ) is '..', and this folder gets deleted recursively
+	if ( ! is_string( $params['storage'] ) || ! preg_match( '/^[A-Za-z0-9_-]+$/D', $params['storage'] ) ) {
+		throw new Shm_Storage_Exception( __( 'Invalid storage path.', SHM_PLUGIN_NAME ) );
+	}
+
 	// Get storage path
-	$storage = SHM_STORAGE_PATH . DIRECTORY_SEPARATOR . basename( $params['storage'] );
+	$storage = SHM_STORAGE_PATH . DIRECTORY_SEPARATOR . $params['storage'];
 	if ( ! is_dir( $storage ) ) {
 		Shm_Directory::create( $storage );
 	}
@@ -220,7 +225,7 @@ function shm_archive_name( $params ) {
  * @return string
  */
 function shm_backup_url( $params ) {
-	return SHM_BACKUPS_URL . '/' . str_replace( DIRECTORY_SEPARATOR, '/', $params['archive'] );
+	return SHM_BACKUPS_URL . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', str_replace( DIRECTORY_SEPARATOR, '/', $params['archive'] ) ) ) );
 }
 
 /**

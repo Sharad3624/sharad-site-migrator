@@ -46,11 +46,18 @@ class Shm_Import_Mu_Plugins {
 		// Open the archive file for reading
 		$archive = new Shm_Extractor( shm_archive_path( $params ) );
 
-		// Unpack mu-plugins files
+		// Unpack mu-plugins files, all in this request: nothing here can resume, so a time limit would drop files
+		add_filter( 'shm_completed_timeout', '__return_zero', 1000 );
 		$archive->extract_by_files_array( WP_CONTENT_DIR, array( SHM_MUPLUGINS_NAME ), $exclude_files );
+		remove_filter( 'shm_completed_timeout', '__return_zero', 1000 );
 
 		// Close the archive file
 		$archive->close();
+
+		if ( $archive->skipped ) {
+			Shm_Log::error( array( 'skipped_files' => $archive->skipped ) );
+			$params['skipped_files'] = ( isset( $params['skipped_files'] ) ? (int) $params['skipped_files'] : 0 ) + count( $archive->skipped );
+		}
 
 		// Set progress
 		Shm_Status::info( __( 'Done activating mu-plugins.', SHM_PLUGIN_NAME ) );

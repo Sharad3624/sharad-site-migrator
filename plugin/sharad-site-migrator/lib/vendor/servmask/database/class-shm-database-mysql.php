@@ -83,7 +83,7 @@ class Shm_Database_Mysql extends Shm_Database {
 	 * @return array
 	 */
 	public function fetch_assoc( $result ) {
-		return mysql_fetch_assoc( $result );
+		return $result ? mysql_fetch_assoc( $result ) : null;
 	}
 
 	/**
@@ -93,7 +93,7 @@ class Shm_Database_Mysql extends Shm_Database {
 	 * @return array
 	 */
 	public function fetch_row( $result ) {
-		return mysql_fetch_row( $result );
+		return $result ? mysql_fetch_row( $result ) : null;
 	}
 
 	/**
@@ -103,7 +103,7 @@ class Shm_Database_Mysql extends Shm_Database {
 	 * @return integer
 	 */
 	public function num_rows( $result ) {
-		return mysql_num_rows( $result );
+		return $result ? mysql_num_rows( $result ) : 0;
 	}
 
 	/**
@@ -113,6 +113,6 @@ class Shm_Database_Mysql extends Shm_Database {
 	 * @return boolean
 	 */
 	public function free_result( $result ) {
-		return mysql_free_result( $result );
+		return $result ? mysql_free_result( $result ) : false;
 	}
 }

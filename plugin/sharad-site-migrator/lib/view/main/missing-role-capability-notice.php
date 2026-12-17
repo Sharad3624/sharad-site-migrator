@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	<p>
 		<?php
 		_e(
-			'All-in-One WP Migration: Your current profile role does not have Export/Import capabilities enabled. ' .
+			'Sharad Site Migrator: Your current profile role does not have Export/Import capabilities enabled. ' .
 			'',
 			SHM_PLUGIN_NAME
 		);

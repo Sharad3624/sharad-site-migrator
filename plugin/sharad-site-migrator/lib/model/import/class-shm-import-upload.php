@@ -185,6 +185,16 @@ class Shm_Import_Upload {
 				);
 		}
 
+		// The first chunk holds package.json: stop here rather than after the whole upload
+		if ( empty( $params['chunk_offset'] ) ) {
+			try {
+				Shm_Compatibility::check_archive_head( $archive );
+			} catch ( Shm_Compatibility_Exception $e ) {
+				Shm_Directory::delete( shm_storage_path( $params ) );
+				throw new Shm_Import_Retry_Exception( $e->getMessage(), 400 );
+			}
+		}
+
 		echo json_encode( array( 'errors' => array(), 'size' => $size ) );
 		exit;
 	}

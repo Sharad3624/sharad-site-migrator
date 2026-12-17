@@ -5,6 +5,7 @@
 // `local` is the user's real XAMPP site; it is only ever exported FROM unless a test says otherwise.
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ import { PHP, MYSQL, Site, wpctl } from './driver.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_SRC = path.resolve(here, '../../plugin/sharad-site-migrator');
 export const CORE_SRC = process.env.SHM_CORE_SRC || '/Applications/XAMPP/xamppfiles/htdocs/wordpress';
-export const SIM_DIR = process.env.SHM_SIM_DIR || '/private/tmp/claude-501/-Users-allin-Documents-SHARAD-node-paractice/6e0adee5-2d1a-49c8-a775-b78c35114682/scratchpad/sim';
+export const SIM_DIR = process.env.SHM_SIM_DIR || path.join(os.tmpdir(), 'shm-sim');
 
 export const SITES = {
   live:   { name: 'live',   db: 'sharad_sim_live',   host: '127.0.0.1', port: 8081 },
@@ -43,7 +44,7 @@ function writeConfig(s, root) {
   const keys = ['AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT']
     .map((k) => `define('${k}', '${salt()}');`).join('\n');
   fs.writeFileSync(path.join(root, 'wp-config.php'), `<?php
-define('DB_NAME', '${s.db}'); define('DB_USER', 'root'); define('DB_PASSWORD', ''); define('DB_HOST', 'localhost');
+define('DB_NAME', '${s.db}'); define('DB_USER', 'root'); define('DB_PASSWORD', ''); define('DB_HOST', '${process.env.SHM_DB_HOST || 'localhost'}');
 define('DB_CHARSET', 'utf8mb4'); define('DB_COLLATE', '');
 ${keys}
 $table_prefix = '${s.prefix || 'wp_'}';

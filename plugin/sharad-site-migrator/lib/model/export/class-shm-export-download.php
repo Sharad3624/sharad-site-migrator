@@ -34,55 +34,63 @@ class Shm_Export_Download {
 		// Set progress
 		Shm_Status::info( __( 'Renaming exported file...', SHM_PLUGIN_NAME ) );
 
-		// Open the archive file for writing
-		$archive = new Shm_Compressor( shm_archive_path( $params ) );
+		// A repeated request for a finished export must not fail: the backup is already in place
+		if ( ! is_file( shm_backup_path( $params ) ) ) {
 
-		// Append EOF block
-		$archive->close( true );
+			// Open the archive file for writing
+			$archive = new Shm_Compressor( shm_archive_path( $params ) );
 
-		// An archive that is nothing but the end-of-file block means the export lost its working files: say so
-		// instead of offering an empty backup for download
-		clearstatcache( true, shm_archive_path( $params ) );
-		if ( filesize( shm_archive_path( $params ) ) <= 4377 ) {
-			throw new Shm_Export_Exception( __( 'The export produced an empty archive. Please run the export again.', SHM_PLUGIN_NAME ) );
-		}
+			// Append EOF block
+			$archive->close( true );
 
-		// Rename archive file
-		if ( rename( shm_archive_path( $params ), shm_backup_path( $params ) ) ) {
-
-			$blog_id = null;
-
-			// Get subsite Blog ID
-			if ( isset( $params['options']['sites'] ) && ( $sites = $params['options']['sites'] ) ) {
-				if ( count( $sites ) === 1 ) {
-					$blog_id = array_shift( $sites );
-				}
+			// An archive that is nothing but the end-of-file block means the export lost its working files: say so
+			// instead of offering an empty backup for download
+			clearstatcache( true, shm_archive_path( $params ) );
+			if ( filesize( shm_archive_path( $params ) ) <= 4377 ) {
+				throw new Shm_Export_Exception( __( 'The export produced an empty archive. Please run the export again.', SHM_PLUGIN_NAME ) );
 			}
 
-			// Set archive details
-			$file = shm_archive_name( $params );
-			$link = shm_backup_url( $params );
-			$size = shm_backup_size( $params );
-			$name = shm_site_name( $blog_id );
-
-			// Set progress
-			Shm_Status::download(
-				sprintf(
-					__(
-						'<a href="%s" class="shm-button-green shm-emphasize shm-button-download" title="%s" download="%s">' .
-						'<span>Download %s</span>' .
-						'<em>Size: %s</em>' .
-						'</a>',
-						SHM_PLUGIN_NAME
-					),
-					$link,
-					$name,
-					$file,
-					$name,
-					$size
-				)
-			);
+			// Rename archive file (the next step deletes the working folder, so a failure here must stop the export)
+			if ( ! @rename( shm_archive_path( $params ), shm_backup_path( $params ) ) ) {
+				@unlink( shm_backup_path( $params ) );
+				throw new Shm_Export_Exception( __( 'Unable to move the finished backup into wp-content/shm-backups. Check the folder permissions and free disk space, then export again.', SHM_PLUGIN_NAME ) );
+			}
 		}
+
+		$blog_id = null;
+
+		// Get subsite Blog ID
+		if ( isset( $params['options']['sites'] ) && ( $sites = $params['options']['sites'] ) ) {
+			if ( count( $sites ) === 1 ) {
+				$blog_id = array_shift( $sites );
+			}
+		}
+
+		// Set archive details
+		$file = shm_archive_name( $params );
+		$link = shm_backup_url( $params );
+		$size = shm_backup_size( $params );
+		$name = shm_site_name( $blog_id );
+
+		// Set progress
+		Shm_Status::download(
+			sprintf(
+				__(
+					'<a href="%s" class="shm-button-green shm-emphasize shm-button-download" title="%s" download="%s">' .
+					'<span>Download %s</span>' .
+					'<em>Size: %s</em>' .
+					'</a>',
+					SHM_PLUGIN_NAME
+				),
+				$link,
+				$name,
+				$file,
+				$name,
+				$size
+			) . (
+				empty( $params['skipped_files'] ) ? '' : '<p><strong>' . sprintf( __( '%d file(s) could not be read and are NOT in this backup. See the error log in wp-content/shm-storage.', SHM_PLUGIN_NAME ), $params['skipped_files'] ) . '</strong></p>'
+			)
+		);
 
 		return $params;
 	}

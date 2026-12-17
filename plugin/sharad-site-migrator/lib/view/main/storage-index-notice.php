@@ -33,9 +33,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 		<?php
 		printf(
 			__(
-				'All in One WP Migration is not able to create <strong>%s</strong> file. ' .
-				'Try to change permissions of the parent folder or send us an email at ' .
-				'<a href="mailto:support@servmask.com">support@servmask.com</a> for assistance.',
+				'Sharad Site Migrator is not able to create <strong>%s</strong> file. ' .
+				'Try to change permissions of the parent folder.',
 				SHM_PLUGIN_NAME
 			),
 			SHM_STORAGE_INDEX

@@ -50,7 +50,9 @@ class Shm_Import_Confirm {
 			SHM_PLUGIN_NAME
 		);
 
-		Shm_Compatibility::check_php_version( $package['PHP']['Version'] ?? null, PHP_VERSION );
+		if ( ( $warning = Shm_Compatibility::check_php_version( $package['PHP']['Version'] ?? null, PHP_VERSION ) ) ) {
+			$messages[] = '<br /><br /><strong>' . $warning . '</strong>';
+		}
 
 		if ( defined( 'WP_CLI' ) ) {
 			$message = __(

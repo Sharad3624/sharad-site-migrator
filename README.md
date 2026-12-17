@@ -3,10 +3,14 @@
 GPL fork of **All-in-One WP Migration 7.5** (ServMask Inc.) by **Sharad**. Move a WordPress site between live, demo and
 local with **no upload-size limit**; backups are kept in the site's own storage (`wp-content/shm-backups`).
 
-* Install: upload `dist/sharad-site-migrator-1.0.6.zip` (Plugins → Add New → Upload) or copy `plugin/sharad-site-migrator/`.
+* Install: upload `dist/sharad-site-migrator-1.1.0.zip` (Plugins → Add New → Upload) or copy `plugin/sharad-site-migrator/`.
 * What changed from upstream: `plugin/sharad-site-migrator/NOTICE.md`.
 * Not included: cloud storage, multisite, WP-CLI, scheduled backups, import from URL/FTP.
-* PHP compatibility: source and destination must use the same major/minor PHP version (for example, 8.2 on both). Imports with a different or missing PHP version stop before overwriting the destination. Patch versions may differ; this check does not certify third-party plugin/theme compatibility.
+* Before an import overwrites anything, the current database is saved to Backups ("Database before import"). Restoring it
+  brings every table back; it does not undo file changes, and tables or files the import added stay. These copies are not
+  deleted automatically. Turn off with `add_filter( 'shm_import_snapshot', '__return_false' );`.
+* Not migrated: database views, triggers and foreign-key constraints.
+* PHP compatibility: the destination must run the same PHP major/minor version as the source, or a newer one. A newer one shows a warning before you confirm; an older one, or a backup with no PHP version, is refused from the first uploaded chunk. This check does not certify third-party plugin/theme compatibility.
 * Import completion remains visible in the original tab if restoring the database logs you out. Log in with the imported site's credentials for subsequent admin work.
 
 ## Tests
@@ -17,7 +21,7 @@ and remove nothing else. `SHM_REAL=1` also exports your real local site (install
 
 ## Releases
 Download the installable plugin ZIP from [GitHub Releases](https://github.com/Sharad3624/sharad-site-migrator/releases/latest).
-Use the attached `sharad-site-migrator-1.0.6.zip` with WordPress Plugins → Add New → Upload Plugin.
+Use the attached `sharad-site-migrator-1.1.0.zip` with WordPress Plugins → Add New → Upload Plugin.
 The GitHub source-code ZIP contains the development project and is not the installable plugin ZIP.
 
 ## License

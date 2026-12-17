@@ -92,9 +92,16 @@ class Shm_Backups {
 	 * @return boolean
 	 */
 	public static function delete_file( $file ) {
-		if ( validate_file( $file ) === 0 ) {
-			return @unlink( shm_backup_path( array( 'archive' => $file ) ) );
+		if ( $file === null || $file === '' || validate_file( $file ) !== 0 ) {
+			throw new Shm_Backups_Exception( __( 'Invalid backup name.', SHM_PLUGIN_NAME ) );
 		}
+
+		$path = shm_backup_path( array( 'archive' => $file ) );
+		if ( is_file( $path ) && ! @unlink( $path ) ) {
+			throw new Shm_Backups_Exception( __( 'Unable to delete the backup. Check the folder permissions.', SHM_PLUGIN_NAME ) );
+		}
+
+		return true;
 	}
 
 	/**

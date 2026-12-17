@@ -641,6 +641,9 @@ class Shm_Import_Database {
 			}
 		}
 
+		// Everything gathered so far is an address; your own find/replace pairs below stay plain text
+		Shm_Database_Utility::set_address_values( $old_replace_values );
+
 		// Get replace old and new values
 		if ( isset( $config['Replace'] ) && ( $replace = $config['Replace'] ) ) {
 			for ( $i = 0; $i < count( $replace['OldValues'] ); $i++ ) {
@@ -678,6 +681,9 @@ class Shm_Import_Database {
 
 		// Get home URL
 		$home_url = get_option( SHM_HOME_URL );
+
+		// "Discourage search engines" belongs to the site being imported into, not to the one in the backup
+		$blog_public = get_option( 'blog_public' );
 
 		// Get secret key
 		$secret_key = get_option( SHM_SECRET_KEY );
@@ -743,7 +749,7 @@ class Shm_Import_Database {
 
 		// Flush database
 		if ( isset( $config['Plugin']['Version'] ) && ( $version = $config['Plugin']['Version'] ) ) {
-			if ( $version !== 'develop' && version_compare( $version, '4.10', '<' ) ) {
+			if ( $query_offset === 0 && $version !== 'develop' && version_compare( $version, '4.10', '<' ) ) {
 				$mysql->set_include_table_prefixes( array( shm_table_prefix() ) );
 				$mysql->flush();
 			}
@@ -768,21 +774,34 @@ class Shm_Import_Database {
 
 		$failed = false;
 		try {
-			// Dry-run the whole dump on this server first: if anything cannot work, say so while the site is still untouched.
-			// Advisory only: a probe failure (a strict max_allowed_packet, an engine/row-format the probe mis-detects, or a
-			// DB user without CREATE/DROP rights on the throw-away probe table) must NOT abort a restore that would otherwise
-			// succeed. We log it and let the real import run - which is how All-in-One WP Migration behaves (it has no preflight).
-			if ( $query_offset === 0 ) {
-				Shm_Status::info( __( 'Checking that your database server can restore this backup...', SHM_PLUGIN_NAME ) );
-				try {
-					$mysql->preflight( shm_database_path( $params ) );
-				} catch ( Throwable $e ) {
-					Shm_Log::error( array( 'preflight_warning' => $e->getMessage() ) );
-				}
+			// WordPress normally writes UTF-8 bytes even through a latin1 connection, and those must be read as UTF-8.
+			// Only a dump whose posts really are latin1 bytes needs the source charset.
+			if ( ! isset( $params['latin1_dump'] ) ) {
+				$params['latin1_dump'] = isset( $config['Database']['Charset'] )
+					&& preg_match( '/^(?!utf)[a-z0-9_]+$/i', $config['Database']['Charset'] )
+					&& self::has_non_utf8_posts( shm_database_path( $params ) );
+			}
+			if ( $params['latin1_dump'] ) {
+				$mysql->query( "SET NAMES {$config['Database']['Charset']}" );
 			}
 
+			// The browser repeats a step it got no answer for (504, dropped line), while PHP may still be running it:
+			// wait for that run to end, then redo the same statements without tripping over its rows. The lost run
+			// may have got further than this one will, so once that happened rows are overwritten until the end.
+			$attempt = shm_open( shm_database_path( $params ) . '.attempt', 'c+' );
+			@flock( $attempt, LOCK_EX );
+			$seen   = explode( ' ', (string) stream_get_contents( $attempt ) );
+			$replay = isset( $seen[1] ) || $seen[0] === (string) $query_offset;
+			ftruncate( $attempt, 0 );
+			rewind( $attempt );
+			shm_write( $attempt, $query_offset . ( $replay ? ' replayed' : '' ) );
+			fflush( $attempt );
+
 			// Import database
-			if ( $mysql->import( shm_database_path( $params ), $query_offset ) ) {
+			$done = $mysql->import( shm_database_path( $params ), $query_offset, $replay );
+			shm_close( $attempt );
+
+			if ( $done ) {
 
 				// Set progress
 				Shm_Status::info( __( 'Done restoring database.', SHM_PLUGIN_NAME ) );
@@ -836,6 +855,9 @@ class Shm_Import_Database {
 			// Set the new home URL
 			update_option( SHM_HOME_URL, $home_url );
 
+			// Keep the search-engine visibility
+			update_option( 'blog_public', $blog_public );
+
 			// Set the new secret key value
 			update_option( SHM_SECRET_KEY, $secret_key );
 
@@ -855,5 +877,22 @@ class Shm_Import_Database {
 		}
 
 		return $params;
+	}
+
+	/**
+	 * Whether a row of the posts table (text columns only) is not valid UTF-8
+	 *
+	 * @param  string  $file Database dump
+	 * @return boolean
+	 */
+	public static function has_non_utf8_posts( $file ) {
+		$handle = shm_open( $file, 'r' );
+		$found  = false;
+		while ( ! $found && ( $line = fgets( $handle ) ) !== false ) {
+			$found = preg_match( '/^INSERT INTO `[^`]*posts` /', $line ) && ! preg_match( '//u', $line );
+		}
+		shm_close( $handle );
+
+		return $found;
 	}
 }

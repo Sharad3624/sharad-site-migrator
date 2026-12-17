@@ -35,7 +35,7 @@ define( 'SHM_DEBUG', false );
 // ==================
 // = Plugin Version =
 // ==================
-define( 'SHM_VERSION', '1.0.6' );
+define( 'SHM_VERSION', '1.1.0' );
 
 // ==============================
 // = Archive (.wpress) Format   =
@@ -62,7 +62,9 @@ define( 'SHM_STORAGE_PATH', WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'shm-storage'
 // ==================
 // = Error Log Path =
 // ==================
-define( 'SHM_ERROR_FILE', SHM_STORAGE_PATH . DIRECTORY_SEPARATOR . 'error.log' );
+// (unguessable name: .htaccess does not protect it on nginx)
+define( 'SHM_ERROR_NAME', 'error-' . substr( md5( ( defined( 'AUTH_SALT' ) ? AUTH_SALT : '' ) . __FILE__ ), 0, 12 ) . '.log' );
+define( 'SHM_ERROR_FILE', SHM_STORAGE_PATH . DIRECTORY_SEPARATOR . SHM_ERROR_NAME );
 
 // ===============
 // = Status Path =
@@ -212,7 +214,6 @@ define( 'SHM_IMPORT_NAME', 'import.log' );
 // ==================
 // = Error Log Name =
 // ==================
-define( 'SHM_ERROR_NAME', 'error.log' );
 
 // ==============
 // = Secret Key =

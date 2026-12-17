@@ -16,6 +16,7 @@ command -v php >/dev/null && [ "$(command -v php)" != "$PHP" ] && run "PHPUnit (
 run "Browser bundles in jsdom" bash -c 'cd tests/js && node --test'
 if [ "${SHM_E2E:-1}" = 1 ]; then
   run "E2E: migrations (live/demo/subdir/prefix/https/restore)" node --test tests/e2e/migration.test.mjs
+  run "E2E: regressions (resume/replay, data that used to be lost)" node --test tests/e2e/regression.test.mjs
   run "E2E: admin pages (CSS/JS actually load)" node --test tests/e2e/admin-pages.test.mjs
   run "E2E: try to break it"                                   node --test tests/e2e/break.test.mjs
   [ "${SHM_HEAVY:-1}" = 1 ] && run "E2E: 600 MB through an 8 MB request limit" node --test tests/e2e/heavy.test.mjs

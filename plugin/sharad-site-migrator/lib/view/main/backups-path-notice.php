@@ -33,9 +33,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 		<?php
 		printf(
 			__(
-				'All in One WP Migration is not able to create <strong>%s</strong> folder. ' .
+				'Sharad Site Migrator is not able to create <strong>%s</strong> folder. ' .
 				'You will need to create this folder and grant it read/write/execute permissions (0777) ' .
-				'for the All in One WP Migration plugin to function properly.',
+				'for the Sharad Site Migrator plugin to function properly.',
 				SHM_PLUGIN_NAME
 			),
 			SHM_BACKUPS_PATH

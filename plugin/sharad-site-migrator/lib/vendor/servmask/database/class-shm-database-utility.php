@@ -30,6 +30,55 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Shm_Database_Utility {
 
 	/**
+	 * Search values that are addresses (URL, path, @domain): they only match where the address ends there
+	 *
+	 * @var array
+	 */
+	private static $addresses = array();
+
+	public static function set_address_values( $values ) {
+		self::$addresses = array_flip( $values );
+	}
+
+	/**
+	 * strtr(), except that http://site/wp must not rewrite http://site/wp-old, nor @a.com rewrite @a.com.au
+	 *
+	 * @param  string $data Value
+	 * @param  array  $map  Search => replacement
+	 * @return string
+	 */
+	private static function swap( $data, $map ) {
+		$plain = strtr( $data, $map );
+		if ( $plain === $data || ! self::$addresses ) {
+			return $plain;
+		}
+
+		// longest first, as strtr does
+		$keys = array_map( 'strval', array_keys( $map ) );
+		usort( $keys, function ( $a, $b ) { return strlen( $b ) - strlen( $a ); } );
+
+		$parts = array();
+		foreach ( $keys as $key ) {
+			if ( $key === '' ) {
+				continue;
+			}
+
+			$bounded = isset( self::$addresses[ $key ] ) && ctype_alnum( substr( $key, -1 ) );
+			$parts[] = preg_quote( $key, '/' ) . ( $bounded ? '(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])' : '' );
+		}
+
+		$result = preg_replace_callback( '/' . implode( '|', $parts ) . '/', function ( $m ) use ( $map ) {
+			return $map[ $m[0] ];
+		}, $data );
+
+		if ( $result === null ) {
+			throw new Shm_Database_Exception( sprintf( 'Unable to replace values (PCRE error %d)', preg_last_error() ) );
+		}
+
+		return $result;
+	}
+
+	/**
 	 * Replace all occurrences of the search string with the replacement string.
 	 * This function is case-sensitive.
 	 *
@@ -40,7 +89,7 @@ class Shm_Database_Utility {
 	 */
 	public static function replace_values( $from = array(), $to = array(), $data = '' ) {
 		if ( ! empty( $from ) && ! empty( $to ) ) {
-			return strtr( $data, array_combine( $from, $to ) );
+			return self::swap( $data, array_combine( $from, $to ) );
 		}
 
 		return $data;
@@ -90,7 +139,7 @@ class Shm_Database_Utility {
 		}
 
 		if ( ! is_serialized( $data ) ) {
-			return strtr( $data, $map );
+			return self::swap( $data, $map );
 		}
 
 		$out = '';

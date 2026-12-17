@@ -121,7 +121,7 @@ class Shm_Import_Validate {
 			if ( false === is_file( shm_package_path( $params ) ) ) {
 				throw new Shm_Import_Exception(
 					__(
-						'Please make sure that your file was exported using <strong>All-in-One WP Migration</strong> plugin. ' .
+						'Please make sure that your file was exported using <strong>Sharad Site Migrator</strong> or All-in-One WP Migration plugin. ' .
 						'',
 						SHM_PLUGIN_NAME
 					)

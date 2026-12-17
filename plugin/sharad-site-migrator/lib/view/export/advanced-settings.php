@@ -61,7 +61,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 				</label>
 			</li>
 
-			<?php do_action( 'shm_export_inactive_themes' ); ?>
+			<li>
+				<label for="shm-no-inactive-themes">
+					<input type="checkbox" id="shm-no-inactive-themes" name="options[no_inactive_themes]" />
+					<?php _e( 'Do <strong>not</strong> export inactive themes (files)', SHM_PLUGIN_NAME ); ?>
+				</label>
+			</li>
 
 			<li>
 				<label for="shm-no-muplugins">
@@ -77,9 +82,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 				</label>
 			</li>
 
-			<?php do_action( 'shm_export_inactive_plugins' ); ?>
+			<li>
+				<label for="shm-no-inactive-plugins">
+					<input type="checkbox" id="shm-no-inactive-plugins" name="options[no_inactive_plugins]" />
+					<?php _e( 'Do <strong>not</strong> export inactive plugins (files)', SHM_PLUGIN_NAME ); ?>
+				</label>
+			</li>
 
-			<?php do_action( 'shm_export_cache_files' ); ?>
+			<li>
+				<label for="shm-no-cache">
+					<input type="checkbox" id="shm-no-cache" name="options[no_cache]" />
+					<?php _e( 'Do <strong>not</strong> export the cache folder (files)', SHM_PLUGIN_NAME ); ?>
+				</label>
+			</li>
 
 			<li>
 				<label for="shm-no-database">

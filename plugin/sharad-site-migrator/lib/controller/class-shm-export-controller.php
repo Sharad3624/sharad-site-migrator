@@ -59,6 +59,18 @@ class Shm_Export_Controller {
 			exit;
 		}
 
+		// Same after a failed export: a repeated request must not build a new, nearly empty backup
+		$priority = (int) $params['priority'];
+		if ( $priority > 10 && $priority <= 250 ) {
+			try {
+				if ( ! is_file( shm_archive_path( $params ) ) && ! is_file( shm_backup_path( $params ) ) ) {
+					exit;
+				}
+			} catch ( Exception $e ) {
+				exit;
+			}
+		}
+
 		// Loop over filters
 		if ( ( $filters = shm_get_filters( 'shm_export' ) ) ) {
 			while ( $hooks = current( $filters ) ) {
@@ -79,7 +91,11 @@ class Shm_Export_Controller {
 								Shm_Status::error( __( 'Unable to export', SHM_PLUGIN_NAME ), $e->getMessage() );
 								Shm_Notification::error( __( 'Unable to export', SHM_PLUGIN_NAME ), $e->getMessage() );
 							}
-							Shm_Directory::delete( shm_storage_path( $params ) );
+							// (an invalid storage name is one of the errors that lands here)
+							try {
+								Shm_Directory::delete( shm_storage_path( $params ) );
+							} catch ( Shm_Storage_Exception $invalid ) {
+							}
 							exit;
 						}
 					}
@@ -142,8 +158,8 @@ class Shm_Export_Controller {
 			// Iterate over storage directory
 			$iterator = new Shm_Recursive_Directory_Iterator( SHM_STORAGE_PATH );
 
-			// Exclude index.php
-			$iterator = new Shm_Recursive_Exclude_Filter( $iterator, array( 'index.php' ) );
+			// Keep the files that stop the folder being read from the web
+			$iterator = new Shm_Recursive_Exclude_Filter( $iterator, array( 'index.php', '.htaccess', 'web.config' ) );
 
 			// Loop over folders and files
 			foreach ( $iterator as $item ) {

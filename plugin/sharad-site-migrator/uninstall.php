@@ -43,4 +43,10 @@ if ( defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	delete_option( SHM_SECRET_KEY );
 	delete_option( SHM_AUTH_USER );
 	delete_option( SHM_AUTH_PASSWORD );
+	delete_option( SHM_BACKUPS_LABELS );
+	delete_option( SHM_MESSAGES );
+	wp_clear_scheduled_hook( 'shm_storage_cleanup' );
+
+	// Working files (database dumps of unfinished jobs). Backups in shm-backups are kept.
+	Shm_Directory::delete( SHM_STORAGE_PATH );
 }

@@ -186,6 +186,11 @@ class Shm_Import_Content {
 			}
 		}
 
+		if ( $archive->skipped ) {
+			Shm_Log::error( array( 'skipped_files' => $archive->skipped ) );
+			$params['skipped_files'] = ( isset( $params['skipped_files'] ) ? (int) $params['skipped_files'] : 0 ) + count( $archive->skipped );
+		}
+
 		// End of the archive?
 		if ( $archive->has_reached_eof() ) {
 

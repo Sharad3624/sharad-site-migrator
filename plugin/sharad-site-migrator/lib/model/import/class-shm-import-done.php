@@ -208,21 +208,29 @@ class Shm_Import_Done {
 			}
 		}
 
-		// Set progress
-		Shm_Status::done(
-			__(
-				'Your site has been imported successfully!',
-				SHM_PLUGIN_NAME
-			),
-			sprintf(
-				__(
-					'» <a class="shm-no-underline" href="%s" target="_blank">Save permalinks structure</a>.</strong> (opens a new window)<br />' .
-					'» <a class="shm-no-underline" href="https://wordpress.org/support/view/plugin-reviews/sharad-site-migrator?rate=5#postform" target="_blank">Optionally, review the plugin</a>.</strong> (opens a new window)',
-					SHM_PLUGIN_NAME
-				),
-				admin_url( 'options-permalink.php#submit' )
-			)
+		// Links to the old permalinks are rebuilt by WordPress on the next request
+		delete_option( 'rewrite_rules' );
+
+		// Elementor keeps generated CSS with the old site's addresses; it recreates it on demand
+		delete_post_meta_by_key( '_elementor_css' );
+		delete_option( '_elementor_global_css' );
+		Shm_Directory::delete( WP_CONTENT_DIR . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'elementor' . DIRECTORY_SEPARATOR . 'css' );
+
+		$message = sprintf(
+			__( '» <a class="shm-no-underline" href="%s" target="_blank">Save permalinks structure</a>.</strong> (opens a new window)', SHM_PLUGIN_NAME ),
+			admin_url( 'options-permalink.php#submit' )
 		);
+
+		if ( ! empty( $params['snapshot_file'] ) ) {
+			$message .= '<br />' . __( 'The previous database was saved first: see Backups.', SHM_PLUGIN_NAME );
+		}
+
+		if ( ! empty( $params['skipped_files'] ) ) {
+			$message .= '<br /><strong>' . sprintf( __( '%d file(s) could not be written and were skipped. See the error log in wp-content/shm-storage.', SHM_PLUGIN_NAME ), $params['skipped_files'] ) . '</strong>';
+		}
+
+		// Set progress
+		Shm_Status::done( __( 'Your site has been imported successfully!', SHM_PLUGIN_NAME ), $message );
 
 		return $params;
 	}

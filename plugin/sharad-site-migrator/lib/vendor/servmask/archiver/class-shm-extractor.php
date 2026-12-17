@@ -30,6 +30,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Shm_Extractor extends Shm_Archiver {
 
 	/**
+	 * Files that could not be written
+	 *
+	 * @var array
+	 */
+	public $skipped = array();
+
+	/**
 	 * Total files count
 	 *
 	 * @type int
@@ -441,7 +448,8 @@ class Shm_Extractor extends Shm_Archiver {
 		$file_size -= $file_offset;
 
 		// Should the extract overwrite the file if it exists?
-		$mode        = $file_offset === 0 ? 'wb' : 'ab';
+		// (not 'ab': a repeated request must overwrite what the lost one wrote, never append after it)
+		$mode        = $file_offset === 0 ? 'wb' : 'cb';
 		$file_handle = @fopen( $file_name, $mode );
 		if ( $file_handle === false && is_file( $file_name ) ) {
 			// A read-only file left by an earlier import or by the host: make it writable, or replace it
@@ -455,6 +463,11 @@ class Shm_Extractor extends Shm_Archiver {
 
 		if ( $file_handle !== false ) {
 			$file_bytes = 0;
+
+			if ( $file_offset > 0 ) {
+				ftruncate( $file_handle, $file_offset );
+				fseek( $file_handle, $file_offset );
+			}
 
 			// Is the filesize more than 0 bytes?
 			while ( $file_size > 0 ) {
@@ -475,10 +488,8 @@ class Shm_Extractor extends Shm_Archiver {
 					$file_size -= $chunk_size;
 
 					// Write file contents
-					if ( ( $file_bytes = @fwrite( $file_handle, $file_content ) ) !== false ) {
-						if ( strlen( $file_content ) !== $file_bytes ) {
-							throw new Shm_Quota_Exceeded_Exception( sprintf( 'Out of disk space. Unable to write content to file. File: %s', $file_name ) );
-						}
+					if ( ( $file_bytes = @fwrite( $file_handle, $file_content ) ) !== strlen( $file_content ) ) {
+						throw new Shm_Quota_Exceeded_Exception( sprintf( 'Out of disk space. Unable to write content to file. File: %s', $file_name ) );
 					}
 
 					// Set file written
@@ -508,7 +519,8 @@ class Shm_Extractor extends Shm_Archiver {
 
 		} else {
 
-			// We don't have file permissions, skip file content
+			// We don't have file permissions, skip file content (and say so)
+			$this->skipped[] = $file_name;
 			if ( @fseek( $this->file_handle, $file_size, SEEK_CUR ) === -1 ) {
 				throw new Shm_Not_Seekable_Exception( sprintf( 'Unable to seek to offset of file. File: %s Offset: %d', $this->file_name, $file_size ) );
 			}
@@ -540,10 +552,11 @@ class Shm_Extractor extends Shm_Archiver {
 		if ( ( $data = unpack( $format, $block ) ) ) {
 
 			// Set file details
-			$data['filename'] = trim( $data['filename'] );
+			// (only the NUL padding goes: spaces are part of a file name)
+			$data['filename'] = rtrim( $data['filename'], "\0" );
 			$data['size']     = trim( $data['size'] );
 			$data['mtime']    = trim( $data['mtime'] );
-			$data['path']     = trim( $data['path'] );
+			$data['path']     = rtrim( $data['path'], "\0" );
 
 			// Refuse path traversal: an entry may never climb out of the extraction root
 			foreach ( preg_split( '#[/\\\\]#', $data['path'] . '/' . $data['filename'] ) as $segment ) {

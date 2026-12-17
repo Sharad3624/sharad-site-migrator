@@ -158,6 +158,7 @@ class Shm_Main_Controller {
 		add_filter( 'shm_import', 'Shm_Import_Validate::execute', 50 );
 		add_filter( 'shm_import', 'Shm_Import_Confirm::execute', 100 );
 		add_filter( 'shm_import', 'Shm_Import_Blogs::execute', 150 );
+		add_filter( 'shm_import', 'Shm_Import_Snapshot::execute', 160 );
 		add_filter( 'shm_import', 'Shm_Import_Enumerate::execute', 200 );
 		add_filter( 'shm_import', 'Shm_Import_Content::execute', 250 );
 		add_filter( 'shm_import', 'Shm_Import_Mu_Plugins::execute', 270 );
@@ -693,7 +694,7 @@ class Shm_Main_Controller {
 			'please_do_not_close_this_browser'    => __( 'Please do not close this browser window or your import will fail', SHM_PLUGIN_NAME ),
 			'invalid_archive_extension'           => __(
 				'The file type that you have tried to upload is not compatible with this plugin. ' .
-				'Please ensure that your file is a <strong>.wpress</strong> file that was created with the All-in-One WP migration plugin. ' .
+				'Please ensure that your file is a <strong>.wpress</strong> file that was created with Sharad Site Migrator or All-in-One WP Migration. ' .
 				'',
 				SHM_PLUGIN_NAME
 			),
@@ -793,6 +794,7 @@ class Shm_Main_Controller {
 			'continue_import'                     => __( 'Continue', SHM_PLUGIN_NAME ),
 			'please_do_not_close_this_browser'    => __( 'Please do not close this browser window or your import will fail', SHM_PLUGIN_NAME ),
 			'want_to_delete_this_file'            => __( 'Are you sure you want to delete this file?', SHM_PLUGIN_NAME ),
+			'backup_action_failed'                => __( 'That did not work. Reload the page and try again.', SHM_PLUGIN_NAME ),
 		) );
 	}
 
@@ -814,6 +816,11 @@ class Shm_Main_Controller {
 	 * @return void
 	 */
 	public function init() {
+
+		// admin_init also runs for anonymous admin-ajax requests, which must not overwrite these
+		if ( ! current_user_can( 'export' ) ) {
+			return;
+		}
 
 		// Set username
 		if ( isset( $_SERVER['PHP_AUTH_USER'] ) ) {

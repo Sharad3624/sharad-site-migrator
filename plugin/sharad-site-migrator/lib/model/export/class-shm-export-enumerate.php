@@ -51,6 +51,9 @@ class Shm_Export_Enumerate {
 		// Set exclude filters
 		$exclude_filters = shm_content_filters();
 
+		// Other backup plugins' stores (backups inside backups) and the debug log never need to travel
+		$exclude_filters = array_merge( $exclude_filters, array( 'ai1wm-backups', 'updraft', 'wpvividbackups', 'backups-dup-lite', 'backups-dup-pro', 'backup-migration', 'debug.log' ) );
+
 		// Exclude cache
 		if ( isset( $params['options']['no_cache'] ) ) {
 			$exclude_filters[] = 'cache';
@@ -89,10 +92,23 @@ class Shm_Export_Enumerate {
 
 			// Exclude inactive plugins
 			if ( isset( $params['options']['no_inactive_plugins'] ) ) {
-				foreach ( get_plugins() as $plugin => $info ) {
+				$all_plugins = array_keys( get_plugins() );
+
+				// Folders that also hold an active plugin stay
+				$active_folders = array();
+				foreach ( $all_plugins as $plugin ) {
+					if ( ! is_plugin_inactive( $plugin ) ) {
+						$active_folders[ dirname( $plugin ) ] = true;
+					}
+				}
+
+				foreach ( $all_plugins as $plugin ) {
 					if ( is_plugin_inactive( $plugin ) ) {
-						$inactive_plugins[] = 'plugins' . DIRECTORY_SEPARATOR .
-							( ( dirname( $plugin ) === '.' ) ? basename( $plugin ) : dirname( $plugin ) );
+						if ( dirname( $plugin ) === '.' ) {
+							$inactive_plugins[] = 'plugins' . DIRECTORY_SEPARATOR . basename( $plugin );
+						} elseif ( ! isset( $active_folders[ dirname( $plugin ) ] ) ) {
+							$inactive_plugins[] = 'plugins' . DIRECTORY_SEPARATOR . dirname( $plugin );
+						}
 					}
 				}
 			}

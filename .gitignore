@@ -10,5 +10,6 @@ node_modules/
 /dist/*
 !/dist/sharad-site-migrator-1.0.5.zip
 !/dist/sharad-site-migrator-1.0.6.zip
+!/dist/sharad-site-migrator-1.1.0.zip
 /IMPORT-FIX.md
 /DESIGN-FIX.md

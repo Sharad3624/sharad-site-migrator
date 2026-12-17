@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { up } from './env.mjs';
-import { wpctl, exportSite, importArchive, diffFingerprints, Site, archiveIntegrity } from './driver.mjs';
+import { wpctl, exportSite, importArchive, diffFingerprints, Site, archiveIntegrity, MYSQL } from './driver.mjs';
 import { browserUpload } from './browser-upload.mjs';
 import { migrate, assertHealthy, logMark, pluginIssuesSince, TMP, MB } from './helpers.mjs';
 
@@ -64,7 +64,7 @@ test('different $table_prefix on the target (wp_ -> abc_)', async () => {
   await migrate(live, prefix);
   const sql = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='sharad_sim_prefix' AND table_name LIKE 'wp\\_%'`;
   const { execFileSync } = await import('node:child_process');
-  const n = execFileSync('/Applications/XAMPP/xamppfiles/bin/mysql', ['-uroot', '-N', '-e', sql], { encoding: 'utf8' }).trim();
+  const n = execFileSync(MYSQL, ['-uroot', '-N', '-e', sql], { encoding: 'utf8' }).trim();
   assert.equal(n, '0', 'no wp_ tables may be left behind');
   assert.equal(prefix.info().prefix, 'abc_');
 });

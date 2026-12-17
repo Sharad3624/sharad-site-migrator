@@ -30,7 +30,12 @@ export function wpress(entries, { eof = true } = {}) {
  * (its error handler writes there, and it also records notices raised inside WordPress core on the plugin's behalf).
  */
 const size = (f) => (fs.existsSync(f) ? fs.statSync(f).size : 0);
-const files = (site) => ({ debug: path.join(site.root, 'wp-content/debug.log'), err: path.join(site.root, 'wp-content/shm-storage/error.log') });
+const errorLog = (site) => {
+  const dir = path.join(site.root, 'wp-content/shm-storage');   // the name carries a per-site hash
+  const name = fs.existsSync(dir) && fs.readdirSync(dir).find((f) => /^error-[0-9a-f]+\.log$/.test(f));
+  return path.join(dir, name || 'error.log');
+};
+const files = (site) => ({ debug: path.join(site.root, 'wp-content/debug.log'), err: errorLog(site) });
 export const logMark = (site) => ({ debug: size(files(site).debug), err: size(files(site).err) });
 export function pluginIssuesSince(site, mark) {
   const m = mark || { debug: 0, err: 0 };

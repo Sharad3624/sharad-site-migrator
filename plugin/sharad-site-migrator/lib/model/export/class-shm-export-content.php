@@ -98,11 +98,30 @@ class Shm_Export_Content {
 			$archive->set_file_pointer( $archive_bytes_offset );
 
 			// Loop over files
-			while ( $path = trim( fgets( $filemap ) ) ) {
+			// (compare with false: a file named "0" or one ending in a space is a file like any other)
+			while ( ( $line = fgets( $filemap ) ) !== false ) {
+				if ( ( $path = rtrim( $line, "\r\n" ) ) === '' ) {
+					continue;
+				}
+
 				$file_bytes_written = 0;
 
 				// Add file to archive
-				if ( ( $completed = $archive->add_file( WP_CONTENT_DIR . DIRECTORY_SEPARATOR . $path, $path, $file_bytes_written, $file_bytes_offset ) ) ) {
+				try {
+					$completed = $archive->add_file( WP_CONTENT_DIR . DIRECTORY_SEPARATOR . $path, $path, $file_bytes_written, $file_bytes_offset );
+				} catch ( Shm_Not_Readable_Exception $e ) {
+					// Half of it is already in the archive: that backup would be corrupt
+					if ( $file_bytes_offset > 0 ) {
+						throw $e;
+					}
+
+					// Not started (cache files come and go): leave it out, and say so at the end
+					Shm_Log::error( array( 'skipped_file' => $path, 'reason' => $e->getMessage() ) );
+					$params['skipped_files'] = isset( $params['skipped_files'] ) ? $params['skipped_files'] + 1 : 1;
+					$completed               = true;
+				}
+
+				if ( $completed ) {
 					$file_bytes_offset = 0;
 
 					// Get filemap bytes offset

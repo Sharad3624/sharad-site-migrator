@@ -42,6 +42,12 @@ function norm_prefix( string $v ): string {
 	return ( $wpdb->prefix !== '' && strpos( $v, $wpdb->prefix ) === 0 ) ? '{{P}}' . substr( $v, strlen( $wpdb->prefix ) ) : $v;
 }
 
+/** In wp_options only user_roles is renamed with the table prefix; "wp_mail_smtp" is just a name. */
+function norm_option( string $v ): string {
+	global $wpdb;
+	return $v === $wpdb->prefix . 'user_roles' ? '{{P}}user_roles' : $v;
+}
+
 /** Absolute server paths are rewritten by a migration (that is a feature), so compare them as tokens. */
 function norm_paths( string $v ): string {
 	$pairs = array( WP_CONTENT_DIR => '{{CONTENT}}', rtrim( ABSPATH, '/' ) => '{{ABS}}' );
@@ -126,9 +132,9 @@ switch ( $cmd ) {
 		global $wpdb;
 		$home = get_option( 'home' );
 		$var  = url_variants( $home );
-		$volatile = '/^(_transient|_site_transient|shm_|cron$|recently_activated|fs_|rewrite_rules|auto_updates|can_compress|WPLANG|db_upgraded|\{\{P\}\}force_deactivated|finished_updating|admin_email_lifespan|_elementor_|elementor_log|action_scheduler|wc_admin|woocommerce_admin_|jetpack|duplicate_page|redirection_|\{\{P\}\}mail_smtp_email_sending_debug)/';
+		$volatile = '/^(_transient|_site_transient|shm_|cron$|recently_activated|fs_|rewrite_rules|auto_updates|can_compress|WPLANG|db_upgraded|(\{\{P\}\}|wp_)force_deactivated|finished_updating|admin_email_lifespan|_elementor_|elementor_log|action_scheduler|wc_admin|woocommerce_admin_|jetpack|duplicate_page|redirection_|(\{\{P\}\}|wp_)mail_smtp_email_sending_debug)/';
 		$tables = array();
-		foreach ( $wpdb->get_col( 'SHOW TABLES' ) as $t ) {
+		foreach ( $wpdb->get_col( "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'" ) as $t ) {   // views are not migrated
 			$order = ( $t === $wpdb->options ) ? 'option_name' : '1';   // the import re-creates some options with new ids
 			$rows = $wpdb->get_results( "SELECT * FROM `$t` ORDER BY $order", ARRAY_A );
 			$h = hash_init( 'md5' ); $n = 0; $optrows = array();
@@ -138,7 +144,7 @@ switch ( $cmd ) {
 				if ( $t === $wpdb->usermeta && preg_match( '/session_tokens/', $r['meta_key'] ) ) { continue; }
 				if ( $t === $wpdb->options ) {
 					// order by the prefix-normalised name: 'abc_user_roles' and 'wp_user_roles' sort differently
-					$optrows[ norm_prefix( $r['option_name'] ) ] = json_encode( normalize( array( norm_prefix( $r['option_name'] ), $r['option_value'] ), $var ) );
+					$optrows[ norm_option( $r['option_name'] ) ] = json_encode( normalize( array( norm_option( $r['option_name'] ), $r['option_value'] ), $var ) );
 					$n++;
 					continue;
 				}
@@ -259,6 +265,42 @@ switch ( $cmd ) {
 			$wpdb->insert( $t, array( 'b' => random_bytes( 3000 + $i ), 't' => "row $i 🙂 日本 $home/c/$i " . str_repeat( 'x', $i * 100 ), 'd' => $i % 7 ? '2026-11-03 10:00:00' : null, 'f' => $i / 7 ) );
 		}
 		out( array( 'posts' => (int) wp_count_posts()->publish, 'files' => count( glob( $up['path'] . '/*' ) ) ) );
+
+	case 'eval':        // run a snippet inside this WordPress; it returns the value to print
+		global $wpdb;
+		out( eval( $argv[3] ) );
+
+	case 'awkward':     // data and files that used to be lost or damaged on the way
+		global $wpdb;
+		$home = get_option( 'home' );
+		$up   = wp_upload_dir();
+		wp_mkdir_p( $up['basedir'] . '/odd' );
+		file_put_contents( $up['basedir'] . '/odd/0', 'a file named zero' );
+		file_put_contents( $up['basedir'] . '/odd/trailing space ', 'trailing space' );
+		file_put_contents( $up['basedir'] . '/odd/zzz-after.txt', 'listed after them' );
+		if ( ! is_link( $up['basedir'] . '/odd/loop' ) ) { symlink( '..', $up['basedir'] . '/odd/loop' ); }
+		wp_mkdir_p( WP_CONTENT_DIR . '/plugins/shm-two' );
+		file_put_contents( WP_CONTENT_DIR . '/plugins/shm-two/on.php', "<?php\n/** Plugin Name: Two On */\n" );
+		file_put_contents( WP_CONTENT_DIR . '/plugins/shm-two/off.php', "<?php\n/** Plugin Name: Two Off */\n" );
+		wp_mkdir_p( WP_CONTENT_DIR . '/plugins/shm-idle' );
+		file_put_contents( WP_CONTENT_DIR . '/plugins/shm-idle/idle.php', "<?php\n/** Plugin Name: Idle */\n" );
+		activate_plugin( 'shm-two/on.php' );
+		wp_mkdir_p( WP_CONTENT_DIR . '/updraft' );
+		file_put_contents( WP_CONTENT_DIR . '/updraft/old-backup.zip', 'someone else\'s backup' );
+		wp_mkdir_p( WP_CONTENT_DIR . '/cache' );
+		file_put_contents( WP_CONTENT_DIR . '/cache/page.html', 'cached' );
+		$id = wp_insert_post( array( 'post_title' => 'Snippet', 'post_status' => 'publish', 'post_content' => "use get_option('_transient_demo') and '_wc_session_x'" ) );
+		add_post_meta( $id, '_snippet', "'_site_transient_demo" );
+		update_option( 'wp_mail_smtp', array( 'from' => 'hello' ) );
+		$p = $wpdb->prefix;
+		foreach ( array( "DROP VIEW IF EXISTS `{$p}shm_view`", "DROP TABLE IF EXISTS `{$p}shm_ids`",
+			"CREATE TABLE `{$p}shm_ids` (id int NOT NULL AUTO_INCREMENT PRIMARY KEY, v varchar(40), twice int AS (length(v)) STORED)",
+			"SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'",
+			"INSERT INTO `{$p}shm_ids` (id, v) VALUES (0, 'zero'), (1, 'one')",
+			"CREATE VIEW `{$p}shm_view` AS SELECT v FROM `{$p}shm_ids`" ) as $q ) {
+			if ( $wpdb->query( $q ) === false ) { out( array( 'error' => $wpdb->last_error ) ); }
+		}
+		out( array( 'post' => $id ) );
 
 	default:
 		fwrite( STDERR, "unknown command: $cmd\n" );

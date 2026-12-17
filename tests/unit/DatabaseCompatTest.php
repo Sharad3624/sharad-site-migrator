@@ -128,4 +128,13 @@ final class DatabaseCompatTest extends TestCase {
 		}
 		$this->assertSame( array(), array_filter( $db->log, function ( $q ) { return preg_match( '/^DROP TABLE IF EXISTS `SERVMASK|^DROP TABLE IF EXISTS `wp_/', $q ); } ) );
 	}
+
+	public function test_an_oversized_cache_row_does_not_block_the_import(): void {
+		$db             = $this->db();
+		$db->max_packet = 100;
+		$file           = SHM_TEST_TMP . '/cache-row.sql';
+		file_put_contents( $file, "INSERT INTO `SERVMASK_PREFIX_options` VALUES (1,'_transient_big','" . str_repeat( 'x', 200000 ) . "','no');\n" );
+		$db->preflight_file( $file );
+		$this->addToAssertionCount( 1 );
+	}
 }

@@ -53,16 +53,22 @@ class Shm_Directory {
 	 */
 	public static function delete( $path ) {
 		if ( @is_dir( $path ) ) {
-			try {
-				// Iterate over directory
-				$iterator = new Shm_Recursive_Directory_Iterator( $path );
+			// A link is removed, never entered: what it points to is not ours to delete
+			if ( is_link( $path ) ) {
+				return @unlink( $path );
+			}
 
-				// Recursively iterate over directory
-				$iterator = new Shm_Recursive_Iterator_Iterator( $iterator, RecursiveIteratorIterator::CHILD_FIRST, RecursiveIteratorIterator::CATCH_GET_CHILD );
+			try {
+				// Iterate over directory (without FOLLOW_SYMLINKS)
+				$iterator = new RecursiveIteratorIterator(
+					new RecursiveDirectoryIterator( $path, FilesystemIterator::SKIP_DOTS ),
+					RecursiveIteratorIterator::CHILD_FIRST,
+					RecursiveIteratorIterator::CATCH_GET_CHILD
+				);
 
 				// Remove files and directories
 				foreach ( $iterator as $item ) {
-					if ( $item->isDir() ) {
+					if ( $item->isDir() && ! $item->isLink() ) {
 						@rmdir( $item->getPathname() );
 					} else {
 						@unlink( $item->getPathname() );

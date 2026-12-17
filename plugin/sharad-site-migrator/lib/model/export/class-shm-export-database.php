@@ -58,6 +58,9 @@ class Shm_Export_Database {
 			$table_rows = 0;
 		}
 
+		// Set resume point (one opaque string, so it survives the trip through the browser unchanged)
+		$state = isset( $params['database_state'] ) ? (array) json_decode( base64_decode( $params['database_state'] ), true ) : array();
+
 		// Set total tables count
 		if ( isset( $params['total_tables_count'] ) ) {
 			$total_tables_count = (int) $params['total_tables_count'];
@@ -140,11 +143,12 @@ class Shm_Export_Database {
 		$mysql->set_table_where_clauses( shm_table_prefix() . 'options', array( sprintf( "`option_name` NOT IN ('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s')", SHM_ACTIVE_PLUGINS, SHM_ACTIVE_TEMPLATE, SHM_ACTIVE_STYLESHEET, SHM_STATUS, SHM_SECRET_KEY, SHM_AUTH_USER, SHM_AUTH_PASSWORD, SHM_BACKUPS_LABELS ) ) );
 
 		// Replace table prefix on columns
-		$mysql->set_table_prefix_columns( shm_table_prefix() . 'options', array( 'option_name' ) )
+		// (in options only user_roles carries the prefix; wp_mail_smtp and friends are just names)
+		$mysql->set_table_prefix_columns( shm_table_prefix() . 'options', array( 'option_name' ), shm_table_prefix() ? array( shm_table_prefix() . 'user_roles' ) : array() )
 			->set_table_prefix_columns( shm_table_prefix() . 'usermeta', array( 'meta_key' ) );
 
 		// Export database
-		if ( $mysql->export( shm_database_path( $params ), $table_index, $table_offset, $table_rows ) ) {
+		if ( $mysql->export( shm_database_path( $params ), $table_index, $table_offset, $table_rows, $state ) ) {
 
 			// Set progress
 			Shm_Status::info( __( 'Done exporting database.', SHM_PLUGIN_NAME ) );
@@ -160,6 +164,9 @@ class Shm_Export_Database {
 
 			// Unset total tables count
 			unset( $params['total_tables_count'] );
+
+			// Unset resume point
+			unset( $params['database_state'] );
 
 			// Unset completed flag
 			unset( $params['completed'] );
@@ -186,6 +193,9 @@ class Shm_Export_Database {
 
 			// Set total tables count
 			$params['total_tables_count'] = $total_tables_count;
+
+			// Set resume point
+			$params['database_state'] = base64_encode( json_encode( $state ) );
 
 			// Set completed flag
 			$params['completed'] = false;

@@ -34,6 +34,9 @@ class Shm_Import_Compatibility {
 		// Set progress
 		Shm_Status::info( __( 'Checking extensions compatibility...', SHM_PLUGIN_NAME ) );
 
+		// Refuse an unusable backup before anything is unpacked
+		Shm_Compatibility::check_archive_head( shm_archive_path( $params ) );
+
 		// Get messages
 		$messages = Shm_Compatibility::get( $params );
 
